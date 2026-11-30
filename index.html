@@ -689,7 +689,7 @@ $("demAnt").onclick=()=>demMove(-1);$("demProx").onclick=()=>demMove(1);$("demHo
 
 // ---------- relatório do dia para compartilhar ----------
 function relatorioTexto(s){const d=parse(s),r=dia(s),reg=r.p||{},mk=marcos();
-  const lista=pessoasOrd().filter(p=>p.ativo!==false&&!fora(mk,p.id,s));
+  const lista=pessoasOrd().filter(p=>p.ativo!==false);
   const na=lista.filter(p=>presente(reg[p.id])).length, faltaram=lista.filter(p=>reg[p.id]==="F"||reg[p.id]==="FJ");
   const L=[];const nm=S.config.nome;
   L.push("*RELATÓRIO DIÁRIO DE OBRA*");if(nm)L.push(nm);
@@ -725,7 +725,7 @@ async function gerarPDF(s){
   const AZUL=[33,64,78],AMAR=[242,169,0],TXT=[27,37,42],CINZA=[86,103,112],LINHA=[201,210,214],FUNDO=[238,241,242],FUNDO2=[228,233,235],
         OK=[36,112,74],OKBG=[217,238,223],MEIO=[78,122,44],MEIOBG=[233,242,220],BAD=[176,40,27],BADBG=[249,222,218],WARN=[138,90,0],WARNBG=[250,232,194],INI=[31,95,153],INIBG=[220,233,246],SAI=[107,76,154],SAIBG=[236,228,246];
   const c=S.config,d=parse(s),r=dia(s),reg=r.p||{},mk=marcos();
-  const lista=pessoasOrd().filter(p=>p.ativo!==false&&!fora(mk,p.id,s));
+  const lista=pessoasOrd().filter(p=>p.ativo!==false);
   const na=lista.filter(p=>presente(reg[p.id])).length,nf=lista.filter(p=>reg[p.id]==="F"||reg[p.id]==="FJ").length;
   const diaSem=DOWL[d.getDay()]+(d.getDay()>0&&d.getDay()<6?"-feira":"");
   // cabeçalho
@@ -798,7 +798,7 @@ async function gerarPdfMes(){
   const COR={P:[OK,OKBG],M:[MEIO,MEIOBG],F:[BAD,BADBG],FJ:[WARN,WARNBG],I:[INI,INIBG],S:[SAI,SAIBG]};
   const c=S.config,[y0,m0]=S.mes.split("-").map(Number);
   const dias=diasEntre(S.mes+"-01",iso(new Date(y0,m0,0))),mk=marcos();
-  const fimM=dias[dias.length-1],corte=addDays(fimM<hoje()?fimM:hoje(),1),lista=ativos().filter(p=>!fora(mk,p.id,corte));
+  const lista=ativos();
   if(!lista.length){toast("Não há equipe para gerar o PDF deste mês.");return;}
   const uteis=dias.filter(diaUtil).length;
   const linhas=lista.map(p=>{let dt=0,f=0,fj=0;const cods=dias.map(s=>{const k=cod(s,p.id);dt+=trab(k);if(k==="F")f++;if(k==="FJ")fj++;return k;});return {p,cods,dt,f,fj};});
@@ -863,7 +863,7 @@ function renderDia(){
   $("diaPick").value=s;
   const reg=dia(s).p||{};
   const mk=marcos();
-  const lista=pessoasOrd().filter(p=>p.ativo!==false&&!fora(mk,p.id,s));
+  const lista=pessoasOrd().filter(p=>p.ativo!==false);
   let pres=0,meio=0,f=0,fj=0,cltP=0,diaP=0,pjP=0;
   lista.forEach(p=>{const c=reg[p.id];if(presente(c)){c==="M"?meio++:pres++;p.vinculo==="Fichado"?cltP++:p.vinculo==="CNPJ"?pjP++:diaP++;}if(c==="F")f++;if(c==="FJ")fj++;});
   $("diaKpis").innerHTML=
@@ -905,7 +905,7 @@ async function setAtivo(id,v){const p=S.pessoas[id];if(!p||LEITURA||(p.ativo!==f
   catch(e){toast("Não foi possível atualizar a situação de "+p.nome+". Tente de novo.");}finally{emVoo--;setStatus();}}
 $("diaLista").addEventListener("click",e=>{const b=e.target.closest("button[data-pid]");if(!b)return;
   const atual=cod(S.dia,b.dataset.pid);setCod(S.dia,b.dataset.pid,atual===b.dataset.k?"":b.dataset.k);renderDia();});
-$("todosP").addEventListener("click",()=>{const p={};let n=0;const mk=marcos();ativos().forEach(x=>{if(!cod(S.dia,x.id)&&!fora(mk,x.id,S.dia)){p[x.id]="P";n++;}});
+$("todosP").addEventListener("click",()=>{const p={};let n=0;const mk=marcos();ativos().forEach(x=>{if(!cod(S.dia,x.id)){p[x.id]="P";n++;}});
   if(!n){toast("Todos já estão marcados.");return;}
   queuePatch("meses",ymOf(S.dia),{dias:{[ddOf(S.dia)]:{p}}});renderDia();toast(n+" marcados como presentes. Ajuste quem faltou.");});
 $("rdo").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;const campo=b.parentElement.dataset.campo;
@@ -952,7 +952,7 @@ function renderMes(){
   $("mesRot").innerHTML=MES[m-1]+"<small>"+y+"</small>";
   if(!S.loaded.p){$("mesGrade").innerHTML='<div class="vazio">Carregando…</div>';return;}
   const dias=diasEntre(S.mes+"-01",iso(new Date(y,m,0)));
-  const mk0=marcos(),fimM=dias[dias.length-1],corte=addDays(fimM<hoje()?fimM:hoje(),1),lista=ativos().filter(p=>!fora(mk0,p.id,corte));
+  const lista=ativos();
   if(!lista.length){$("mesGrade").innerHTML=vazioEquipe();return;}
   const h=hoje();
   let html='<table class="grade"><thead><tr><th class="fixa">Nome</th>'+dias.map(s=>{const w=parse(s).getDay();const fe=feriado(s);return '<th class="'+(s===h?'hoje':(w===0||w===6?'fds':(fe?'fer':'')))+'"'+(fe?' title="'+esc(fe)+'"':'')+'>'+ddOf(s)+'<small>'+DOW[w].charAt(0)+'</small></th>';}).join("")+
