@@ -557,25 +557,47 @@ const downloads={async save({filename,data}){const blob=data instanceof Blob?dat
 
 // ---------- gravação (uma escrita por vez por documento, agrupando cliques) ----------
 const pend={}, timers={}, chains={}, known=new Set();
+// falhas: alterações que ainda não chegaram ao banco. Ficam guardadas no aparelho e são reenviadas sozinhas.
+const PEND_KEY="diario-obra-pendentes";
+let falhas={}, enviando={};
+try{falhas=JSON.parse(localStorage.getItem(PEND_KEY)||"{}")||{};}catch(e){falhas={};}
+function guardarFila(){try{const tudo={};for(const k of new Set([...Object.keys(falhas),...Object.keys(enviando),...Object.keys(pend)])){tudo[k]=merge(merge(merge({},falhas[k]||{}),enviando[k]||{}),pend[k]||{});}
+  if(Object.keys(tudo).length)localStorage.setItem(PEND_KEY,JSON.stringify(tudo));else localStorage.removeItem(PEND_KEY);}catch(e){}}
 let emVoo=0;
-function setStatus(){ if(LEITURA){$("status").textContent="Somente visualização";return;} $("status").textContent = !db ? "Sem conexão com o banco" : (emVoo||Object.keys(pend).length) ? "Salvando…" : "Tudo salvo"; }
+function setStatus(){ if(LEITURA){$("status").textContent="Somente visualização";return;}
+  const nf=Object.keys(falhas).length;
+  const st=$("status");st.style.color=nf?"#FFB4AB":"";st.style.fontWeight=nf?"700":"";
+  st.textContent = nf ? "⚠ "+nf+(nf>1?" alterações":" alteração")+" ainda não salva"+(nf>1?"s":"")+" — tentando de novo" : !db ? "Sem conexão com o banco" : (emVoo||Object.keys(pend).length) ? "Salvando…" : "Tudo salvo"; }
 function queuePatch(col,id,patch){
   if(LEITURA){avisoLeitura();return;}
   const path=col+"/"+id;
   const loc=col==="meses"?S.meses:col==="pagamentos"?S.pags:S.prod;
   loc[id]=merge(loc[id]||{},patch);
   pend[path]=merge(pend[path]||{},patch);
+  guardarFila();
   clearTimeout(timers[path]); timers[path]=setTimeout(()=>flush(path),450);
   setStatus();
 }
 function flush(path){
   const patch=pend[path]; delete pend[path]; if(!patch)return;
-  if(!db){setStatus();return;}
+  if(!db||!window.__podeGravar){falhas[path]=merge(falhas[path]||{},patch);guardarFila();setStatus();return;}
+  enviando[path]=merge(enviando[path]||{},patch);
   emVoo++; setStatus();
-  chains[path]=(chains[path]||Promise.resolve()).then(()=>gravar(path,patch)).catch(e=>{
-    toast(e&&e.code==="quota_exceeded"?"O espaço do banco de dados acabou. Exporte e apague registros antigos.":"Não foi possível salvar. Verifique a conexão e tente de novo.");
+  chains[path]=(chains[path]||Promise.resolve()).then(()=>gravar(path,patch)).then(()=>{
+    delete enviando[path];guardarFila();
+  }).catch(e=>{
+    delete enviando[path];falhas[path]=merge(patch,falhas[path]||{});guardarFila();
+    if(e&&e.code==="quota_exceeded")toast("O espaço do banco de dados acabou. Exporte e apague registros antigos.");
+    else toast("Sem conexão: a alteração ficou guardada neste aparelho e será enviada sozinha.");
+    if(window.__erroGravacao)window.__erroGravacao(e);
   }).finally(()=>{emVoo--;setStatus();});
 }
+// reenvia o que ficou pendente
+function tentarDeNovo(){if(!db||!window.__podeGravar||LEITURA)return;
+  for(const path of Object.keys(falhas)){const f=falhas[path];delete falhas[path];pend[path]=merge(f,pend[path]||{});flush(path);}
+  setStatus();}
+setInterval(tentarDeNovo,15000);
+window.addEventListener("online",()=>setTimeout(tentarDeNovo,1000));
 async function gravar(path,patch){
   const ref=db.doc(path);
   if(!known.has(path)){const s=await ref.get(); if(s.exists) known.add(path);}
@@ -1225,7 +1247,7 @@ $("exportTudo").onclick=()=>{
 // ---------- início ----------
 const h0=(location.hash||"").slice(1); ir(VIEWS.includes(h0)?h0:"dia");
 setStatus();
-function reaplicar(col,id,data){const path=col+"/"+id;const base=JSON.parse(JSON.stringify(data||{}));return pend[path]?merge(base,pend[path]):base;}
+function reaplicar(col,id,data){const path=col+"/"+id;let base=JSON.parse(JSON.stringify(data||{}));[falhas[path],enviando[path],pend[path]].forEach(x=>{if(x)base=merge(base,x);});return base;}
 // ---------- conexão com o Supabase (banco e login) ----------
 const SUPA_URL="https://vzubfeixrsjcpuqtlwqt.supabase.co";
 const SUPA_KEY="sb_publishable_SwsdwO3YqHSGHOMVeaviIQ_Thiumx3K";
@@ -1247,7 +1269,10 @@ function criarDb(inicial){
     async _carregar(){let de=0;const passo=1000,novo={};
       for(;;){const {data,error}=await sb.from("docs").select("path,data").order("path").range(de,de+passo-1);if(error)throw error;
         data.forEach(r=>{novo[r.path]=r.data;});if(data.length<passo)break;de+=passo;}
-      Object.keys(cache).forEach(p=>{if(!(p in novo))delete cache[p];});Object.assign(cache,novo);avisarTodos();},
+      if(!Object.keys(novo).length&&Object.keys(cache).length)throw new Error("resposta vazia do servidor");
+      Object.keys(cache).forEach(p=>{if(!(p in novo))delete cache[p];});Object.assign(cache,novo);
+      // documentos que ainda não chegaram ao banco continuam na tela
+      Object.keys(falhas).forEach(p=>{if(!(p in cache))cache[p]={};});avisarTodos();},
     _aoVivo(aoErro){sb.channel("docs-ao-vivo").on("postgres_changes",{event:"*",schema:"public",table:"docs"},pl=>{
         if(pl.eventType==="DELETE"){const p=pl.old&&pl.old.path;if(p)aplicar(p,null);}
         else if(pl.new&&pl.new.path)aplicar(pl.new.path,pl.new.data);
@@ -1294,7 +1319,7 @@ const traduzErro=e=>{const m=String((e&&e.message)||e||"");
 document.querySelectorAll("#loginForm [data-modo]").forEach(b=>b.addEventListener("click",()=>mostrarLogin(b.dataset.modo)));
 $("liSair").addEventListener("click",()=>sair());
 $("sair").addEventListener("click",()=>sair());
-async function sair(){limparCache();try{await sb.auth.signOut();}catch(e){}location.reload();}
+async function sair(){if(Object.keys(falhas).length&&!window.confirm("Ainda há alterações que não foram salvas no banco. Se sair agora, elas serão perdidas. Sair mesmo assim?"))return;try{localStorage.removeItem(PEND_KEY);}catch(e){}limparCache();try{await sb.auth.signOut();}catch(e){}location.reload();}
 $("loginForm").addEventListener("submit",async e=>{e.preventDefault();
   const email=$("liEmail").value.trim().toLowerCase(),senha=$("liSenha").value,senha2=$("liSenha2").value;
   if(!$("lEmail").hidden&&!/^\S+@\S+\.\S+$/.test(email)){msgLogin("Informe um e-mail válido.","erro");return;}
@@ -1302,7 +1327,7 @@ $("loginForm").addEventListener("submit",async e=>{e.preventDefault();
   if(!$("lSenha2").hidden&&senha!==senha2){msgLogin("As duas senhas não são iguais.","erro");return;}
   $("liBtn").disabled=true;msgLogin("Aguarde…");
   try{
-    if(modoLogin==="entrar"){const {data,error}=await sb.auth.signInWithPassword({email,password:senha});if(error)throw error;await iniciar(data.session);}
+    if(modoLogin==="entrar"){const {data,error}=await sb.auth.signInWithPassword({email,password:senha});if(error)throw error;if(iniciado&&aberto){esconderLogin();tentarDeNovo();}else await iniciar(data.session);}
     else if(modoLogin==="criar"){const {data,error}=await sb.auth.signUp({email,password:senha,options:{emailRedirectTo:AQUI}});if(error)throw error;
       if(data.session)await iniciar(data.session);
       else mostrarLogin("entrar","Pronto! Enviamos um e-mail de confirmação para "+email+". Abra o link do e-mail e depois entre com a senha que você criou.","ok");}
@@ -1348,6 +1373,14 @@ $("importArq").addEventListener("change",async e=>{const f=e.target.files&&e.tar
   try{const k=await db._importar(j.docs);toast(k+" registros importados.");}catch(x){toast("A importação falhou: "+((x&&x.message)||x));}
   finally{$("importBtn").disabled=false;}});
 
+// ---------- sessão expirada ----------
+let renovando=false;
+window.__erroGravacao=async e=>{const m=String((e&&(e.message||e.code))||"");const st=e&&e.status;
+  if(!(st===401||/JWT|jwt|token|PGRST30|permission denied|row-level security/i.test(m))||renovando)return;
+  renovando=true;
+  try{const r=await comPrazo(sb.auth.refreshSession(),10000);if(r&&r.data&&r.data.session){renovando=false;tentarDeNovo();return;}}catch(x){}
+  renovando=false;
+  mostrarLogin("entrar","Sua sessão expirou. Entre de novo: as alterações que você fez estão guardadas neste aparelho e serão salvas assim que entrar.","erro");};
 // ---------- início ----------
 function comPrazo(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("tempo esgotado")),ms))]);}
 // Dados guardados no aparelho: o site abre na hora e atualiza em segundo plano.
@@ -1382,12 +1415,14 @@ async function iniciar(session){
   if(error){if(aberto){$("status").textContent=OFFLINE;return;}iniciado=false;mostrarLogin("sem","Não foi possível verificar o seu acesso. Recarregue a página. ("+error.message+")","erro");return;}
   if(!pap){limparCache();if(aberto){location.reload();return;}mostrarLogin("sem","O e-mail "+email+" ainda não tem acesso a este diário. Peça ao responsável pela obra para liberar e depois recarregue a página.");return;}
   if(aberto&&PAPEL!==pap){limparCache();location.reload();return;}
+  window.__podeGravar=PAPEL!=="leitor";
   const tinhaDados=aberto;
   if(!aberto){aplicarPapel(email,pap);abrir(null);}
   if(PAPEL==="dono")carregarAcessos();
   try{await comPrazo(db._carregar(),30000);}
   catch(x){if(tinhaDados){$("status").textContent=OFFLINE;}else{$("semDb").hidden=false;$("status").textContent="Sem conexão com o banco";}return;}
   salvarCache();db._aoVivo(avisoQueda);setStatus();
+  tentarDeNovo();
 }
 // PDF e Excel: carregados em segundo plano, só depois que o site abre
 let extrasP=null;
@@ -1400,11 +1435,11 @@ function carregarExtras(){if(extrasP)return extrasP;
 try{const c=lerCache();if(c&&c.email&&c.papel&&localStorage.getItem(AUTH_KEY)){aplicarPapel(c.email,c.papel);abrir(c.docs);$("status").textContent="Atualizando…";}}catch(e){}
 function partida(){setTimeout(carregarExtras,1500);(async()=>{
   if(!window.supabase){if(aberto){$("status").textContent=OFFLINE;return;}mostrarLogin("sem","Não foi possível carregar o sistema. Verifique a internet e recarregue a página.","erro");return;}
-  sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,lock:async(_n,_t,fn)=>await fn()}});
+  sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,lock:(window.supabase.processLock||((_n,_t,fn)=>fn()))}});
   let recuperando=/type=recovery/.test(location.hash);
   sb.auth.onAuthStateChange((ev,ses)=>{
     if(ev==="PASSWORD_RECOVERY"){recuperando=true;mostrarLogin("nova","Digite a nova senha duas vezes.");return;}
-    if(ev==="SIGNED_IN"&&ses&&!recuperando)setTimeout(()=>iniciar(ses),0);
+    if(ev==="SIGNED_IN"&&ses&&!recuperando){if(iniciado&&aberto){esconderLogin();setTimeout(tentarDeNovo,300);}else setTimeout(()=>iniciar(ses),0);}
   });
   let session=null;
   try{const r=await comPrazo(sb.auth.getSession(),10000);session=r&&r.data&&r.data.session;}
