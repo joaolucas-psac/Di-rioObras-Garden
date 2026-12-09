@@ -1124,15 +1124,18 @@ $("pgAnt").onclick=()=>pgMove(-1);$("pgProx").onclick=()=>pgMove(1);
 function renderEquipe(){
   const todas=pessoasOrd(), at=todas.filter(p=>p.ativo!==false);
   $("eqContagem").textContent="Equipe · "+at.length+" ativos ("+at.filter(p=>p.vinculo==="Fichado").length+" fichados, "+at.filter(p=>p.vinculo==="CNPJ").length+" CNPJ"+(at.some(p=>p.vinculo==="Contrato")?", "+at.filter(p=>p.vinculo==="Contrato").length+" contrato":"")+")";
-  $("eqFiltro").innerHTML=[["ativos","Ativos"],["inativos","Inativos"],["todos","Todos"]].map(([k,t])=>'<button class="chip" data-ef="'+k+'" aria-pressed="'+(S.eqFiltro===k)+'">'+t+'</button>').join("");
+  const nIn=todas.length-at.length;$("eqFiltro").innerHTML=[["ativos","Ativos"],["inativos","Inativos"+(nIn?" ("+nIn+")":"")],["todos","Todos"]].map(([k,t])=>'<button class="chip" data-ef="'+k+'" aria-pressed="'+(S.eqFiltro===k)+'">'+t+'</button>').join("");
   const lista=todas.filter(p=>S.eqFiltro==="todos"||(S.eqFiltro==="ativos"?p.ativo!==false:p.ativo===false));
   if(!S.loaded.p){$("eqLista").innerHTML='<div class="vazio">Carregando…</div>';return;}
   if(!lista.length){$("eqLista").innerHTML='<div class="vazio"><strong>'+(todas.length?'Ninguém neste filtro':'Nenhuma pessoa cadastrada')+'</strong><span>'+(todas.length?'':'Use os formulários acima. A lista colada é o jeito mais rápido para cadastrar a equipe toda.')+'</span></div>';return;}
   $("eqLista").innerHTML='<table><thead><tr><th>Nome</th><th>Função</th><th>Vínculo</th><th>Remuneração</th><th>Recebe por</th><th>CPF / CNPJ</th><th class="num">Salário fixo</th><th>Situação</th><th></th></tr></thead><tbody>'+
-    lista.map((p,i)=>'<tr data-row="'+p.id+'" style="cursor:default"><td>'+esc(p.nome)+'</td><td>'+esc(p.funcao||"")+'</td><td>'+vincTxt(p)+'</td><td>'+esc(remun(p))+'</td><td>'+esc(p.forma||"Semanal")+'</td><td>'+(p.doc?esc(p.doc):'–')+'</td><td class="num">'+(p.salario?brl(p.salario):'–')+'</td><td>'+(p.ativo===false?'<span class="muted">Inativo</span>':'Ativo')+'</td><td><button class="btn" data-ed="'+p.id+'">Editar</button></td></tr>').join("")+'</tbody></table>';
+    lista.map((p,i)=>'<tr data-row="'+p.id+'" style="cursor:default"><td>'+esc(p.nome)+'</td><td>'+esc(p.funcao||"")+'</td><td>'+vincTxt(p)+'</td><td>'+esc(remun(p))+'</td><td>'+esc(p.forma||"Semanal")+'</td><td>'+(p.doc?esc(p.doc):'–')+'</td><td class="num">'+(p.salario?brl(p.salario):'–')+'</td><td>'+(p.ativo===false?'<span class="muted">Inativo</span>':'Ativo')+'</td><td style="display:flex;gap:6px"><button class="btn" data-ed="'+p.id+'">Editar</button>'+(p.ativo===false?'<button class="btn pri" data-reat="'+p.id+'">Reativar</button>':'')+'</td></tr>').join("")+'</tbody></table>';
 }
 $("eqFiltro").addEventListener("click",e=>{const b=e.target.closest("[data-ef]");if(b){S.eqFiltro=b.dataset.ef;renderEquipe();}});
 function limparEq(){S.editando=null;$("eqForm").reset();$("eqTit").textContent="Adicionar pessoa";$("eqSalvar").textContent="Adicionar";$("eqCancelar").hidden=true;}
+$("eqLista").addEventListener("click",async e=>{const r=e.target.closest("[data-reat]");if(!r)return;
+  const p=S.pessoas[r.dataset.reat];if(!p)return;const d=Object.assign({},p,{ativo:true});delete d.id;
+  S.pessoas[p.id].ativo=true;renderEquipe();if(await setDoc("pessoas/"+p.id,d))toast(p.nome+" está ativo de novo e voltou para as abas Dia e Presença do mês.");});
 $("eqLista").addEventListener("click",e=>{const b=e.target.closest("[data-ed]");if(!b)return;const p=S.pessoas[b.dataset.ed];S.editando=p.id;
   $("eqNome").value=p.nome;$("eqFunc").value=p.funcao||"";$("eqVinc").value=p.vinculo||"Fichado";$("eqRem").value=remun(p);$("eqForma").value=p.forma||"Semanal";$("eqDoc").value=p.doc||"";$("eqSal").value=p.salario||"";$("eqAtivo").value=p.ativo===false?"0":"1";
   $("eqTit").textContent="Editar "+p.nome;$("eqSalvar").textContent="Salvar alterações";$("eqCancelar").hidden=false;$("eqNome").focus();window.scrollTo({top:0});});
