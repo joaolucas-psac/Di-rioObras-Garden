@@ -432,7 +432,7 @@ tfoot td{font-weight:700;background:var(--surface2);border-top:1px solid var(--l
         <div><button class="btn pri" id="loteBtn">Adicionar lista</button></div>
       </div>
     </div>
-    <div class="linha entre"><div><h2 id="eqContagem">Equipe</h2><p class="nota" style="margin:2px 0 0">Os nomes aparecem em ordem alfabética em todas as abas: Dia, Presença do mês, Fechamento, PDFs e Excel. Ao marcar S (saída) para alguém, a pessoa vira Inativa aqui automaticamente; se você tirar o S, ela volta a ficar Ativa. Inativos ficam guardados aqui (filtro "Inativos") e não aparecem nas abas Dia e Presença do mês.</p></div><div class="chips" id="eqFiltro"></div></div>
+    <div class="linha entre"><div><h2 id="eqContagem">Equipe</h2><p class="nota" style="margin:2px 0 0">Os nomes aparecem em ordem alfabética em todas as abas: Dia, Presença do mês, Fechamento, PDFs e Excel. Marcar S (saída) não tira ninguém das listas: a pessoa só deixa de aparecer nas abas Dia e Presença do mês quando você muda a Situação para Inativo aqui. Inativos ficam guardados aqui (filtro "Inativos") e não aparecem nas abas Dia e Presença do mês.</p></div><div class="chips" id="eqFiltro"></div></div>
     <div class="tabela-scroll" id="eqLista"></div>
   </section>
 
@@ -918,8 +918,8 @@ function renderDia(){
   renderPav(s,r);
   atualizarRel();
 }
-function setCod(s,pid,c){const ant=cod(s,pid);queuePatch("meses",ymOf(s),{dias:{[ddOf(s)]:{p:{[pid]:c}}}});
-  if(c==="S")setAtivo(pid,false);else if(ant==="S")setAtivo(pid,true);}
+// S (saída) é só uma marcação do dia: a pessoa só fica inativa quando isso é mudado na aba Equipe
+function setCod(s,pid,c){queuePatch("meses",ymOf(s),{dias:{[ddOf(s)]:{p:{[pid]:c}}}});}
 // saída (S) inativa a pessoa na aba Equipe; tirar o S reativa
 async function setAtivo(id,v){const p=S.pessoas[id];if(!p||LEITURA||(p.ativo!==false)===v)return;p.ativo=v;
   if(!db)return;const path="pessoas/"+id;emVoo++;setStatus();
